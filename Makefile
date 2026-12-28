@@ -6,6 +6,7 @@ ARGS ?=
 UTILITIES_PROJECT := src/TDarkEngine.Utilities/TDarkEngine.Utilities.csproj
 ENGINE_PROJECT := src/TDarkEngine.Engine/TDarkEngine.Engine.csproj
 ENGINE_EXAMPLE_PROJECT := src/TDarkEngine.Engine/examples/TDarkEngine.Engine.Example/TDarkEngine.Engine.Example.csproj
+GAMEEDITOR_PROJECT := src/TDarkEngine.GameEditor/TDarkEngine.GameEditor.csproj
 
 .PHONY: all core utilities engine example run unit-test clean
 
@@ -25,6 +26,12 @@ engine:
 example:
 	$(DOTNET) build $(ENGINE_EXAMPLE_PROJECT)
 
+editor:
+	$(DOTNET) build $(GAMEEDITOR_PROJECT)
+
+run-editor: editor
+	$(DOTNET) run --project $(GAMEEDITOR_PROJECT) --no-build
+
 # Executa o exemplo do Core (ex.: make run ARGS=OpenGL).
 run: example
 	$(DOTNET) run --project $(ENGINE_EXAMPLE_PROJECT) --no-build -- $(ARGS)
@@ -39,3 +46,4 @@ clean:
 	rm -rf src/TDarkEngine.Engine/bin src/TDarkEngine.Engine/obj
 	rm -rf src/TDarkEngine.Engine/examples/TDarkEngine.Engine.Example/bin
 	rm -rf src/TDarkEngine.Engine/examples/TDarkEngine.Engine.Example/obj
+	rm -rf src/TDarkEngine.GameEditor/bin src/TDarkEngine.GameEditor/obj

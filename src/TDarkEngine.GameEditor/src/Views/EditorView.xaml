@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TDarkEngine.GameEditor.Views.EditorView">
+
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="8">
+            <TextBlock Text="Backend:" VerticalAlignment="Center" Margin="0,0,6,0"
+                       Foreground="{DynamicResource ThemeForegroundBrush}" />
+            <ComboBox ItemsSource="{Binding AvailableBackends}" SelectedItem="{Binding SelectedBackend}"
+                      Width="130" Margin="0,0,10,0" />
+            <Separator Margin="8,0" />
+            <Button Content="Reiniciar Viewport" Command="{Binding RestartCommand}" Margin="0,0,10,0" />
+            <Separator Margin="8,0" />
+            <TextBlock Text="{Binding FpsText}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource ThemeForegroundBrush}" FontWeight="Bold" />
+        </StackPanel>
+
+        <Border DockPanel.Dock="Bottom" Padding="8,4"
+                BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="0,1,0,0"
+                Background="{DynamicResource Tier1Brush}">
+            <TextBlock Text="{Binding Status}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource ThemeForegroundMidBrush}" />
+        </Border>
+
+        <Grid>
+            <Image Source="{Binding ViewportBitmap}" Stretch="None"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding HudText}" Foreground="#00FF00" FontFamily="Consolas" FontSize="12"
+                       VerticalAlignment="Top" HorizontalAlignment="Left" Margin="10" />
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -142,6 +142,9 @@ internal static class CoreNative
         int width,
         int height);
 
+    [DllImport(LibraryName, EntryPoint = "tdark_core_runtime_create_offscreen", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern IntPtr RuntimeCreateOffscreen(int backendType, int width, int height);
+
     [DllImport(LibraryName, EntryPoint = "tdark_core_runtime_destroy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void RuntimeDestroy(IntPtr runtime);
 
@@ -177,6 +180,9 @@ internal static class CoreNative
 
     [DllImport(LibraryName, EntryPoint = "tdark_core_runtime_present", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void RuntimePresent(IntPtr runtime);
+
+    [DllImport(LibraryName, EntryPoint = "tdark_core_runtime_render_offscreen", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int RuntimeRenderOffscreen(IntPtr runtime, int width, int height, [Out] byte[] outPixels);
 
     [DllImport(LibraryName, EntryPoint = "tdark_core_runtime_tick", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern float RuntimeTick(IntPtr runtime);
@@ -265,4 +271,14 @@ internal static class CoreNative
 
     [DllImport(LibraryName, EntryPoint = "tdark_core_scene_render", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void SceneRender(IntPtr runtime, IntPtr scene);
+
+    internal delegate void LogCallback(int level, IntPtr message);
+
+    [DllImport(LibraryName, EntryPoint = "tdark_core_set_log_callback", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void SetLogCallback(LogCallback callback);
+
+    [DllImport(LibraryName, EntryPoint = "tdark_core_log", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void Log(int level, [MarshalAs(UnmanagedType.LPStr)] string message);
 }
+
+// appended log bridge

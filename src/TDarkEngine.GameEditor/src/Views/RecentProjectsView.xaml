@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TDarkEngine.GameEditor.Views.RecentProjectsView">
+
+    <DockPanel Margin="24">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,16">
+            <Button Content="Atualizar" Command="{Binding RefreshCommand}" />
+            <Button Content="Criar Novo Projeto" Command="{Binding CreateNewCommand}" />
+            <Button Content="Abrir Selecionado" Command="{Binding OpenSelectedCommand}" />
+        </StackPanel>
+
+        <Border DockPanel.Dock="Bottom" Padding="8,4"
+                BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="0,1,0,0"
+                Background="{DynamicResource Tier1Brush}">
+            <TextBlock Text="{Binding Status}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource ThemeForegroundMidBrush}" />
+        </Border>
+
+        <Grid>
+            <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding Selected}"
+                     Margin="0,8,0,0">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Padding="12,10" CornerRadius="4"
+                                BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="1"
+                                Margin="0,0,0,6" Background="{DynamicResource Tier2Brush}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource ThemeForegroundMidBrush}" FontSize="11">
+                                    <Run Text="{Binding Path}" />
+                                </TextBlock>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource ThemeForegroundBrush}" />
+                                    <TextBlock Text="{Binding Path}" FontSize="11"
+                                               Foreground="{DynamicResource ThemeForegroundMidBrush}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </DockPanel>
+</UserControl>

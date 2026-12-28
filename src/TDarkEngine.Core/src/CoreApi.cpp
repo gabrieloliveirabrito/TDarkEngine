@@ -328,6 +328,75 @@ extern "C" {
         return runtime;
     }
 
+    TDarkCoreRuntime* tdark_core_runtime_create_offscreen(
+        int backendType,
+        int width,
+        int height) {
+        using TDarkEngine::Rendering::BackendFactory;
+        using TDarkEngine::Rendering::BackendType;
+
+        const BackendType type = static_cast<BackendType>(backendType);
+        if (!BackendFactory::IsAvailable(type)) {
+            std::cerr << "CoreApi: backend indisponível nesta plataforma." << std::endl;
+            return nullptr;
+        }
+
+        if (width <= 0) width = 800;
+        if (height <= 0) height = 600;
+
+        if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+            std::cerr << "CoreApi: SDL_Init failed: " << SDL_GetError() << std::endl;
+            return nullptr;
+        }
+
+        Uint32 windowFlags = SDL_WINDOW_HIDDEN;
+        if (type == BackendType::OpenGL) {
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+            SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+            SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+            windowFlags |= SDL_WINDOW_OPENGL;
+        }
+
+        SDL_Window* window = SDL_CreateWindow(
+            "TDarkEngine Offscreen",
+            SDL_WINDOWPOS_CENTERED,
+            SDL_WINDOWPOS_CENTERED,
+            width,
+            height,
+            windowFlags);
+        if (!window) {
+            std::cerr << "CoreApi: SDL_CreateWindow failed: " << SDL_GetError() << std::endl;
+            SDL_Quit();
+            return nullptr;
+        }
+
+        std::unique_ptr<TDarkEngine::Rendering::IRenderBackend> backend = BackendFactory::Create(type);
+        if (!backend) {
+            std::cerr << "CoreApi: falha ao criar backend." << std::endl;
+            SDL_DestroyWindow(window);
+            SDL_Quit();
+            return nullptr;
+        }
+
+        backend->SetWindow(window);
+        std::vector<const char*> extensions;
+        backend->Initialize(extensions);
+        if (!backend->IsInitialized()) {
+            std::cerr << "CoreApi: falha ao inicializar o backend " << BackendFactory::GetName(type) << "." << std::endl;
+            backend->Shutdown();
+            SDL_DestroyWindow(window);
+            SDL_Quit();
+            return nullptr;
+        }
+
+        auto* runtime = new TDarkCoreRuntime();
+        runtime->window = window;
+        runtime->backend = std::move(backend);
+        runtime->lastTick = std::chrono::steady_clock::now();
+        return runtime;
+    }
+
     void tdark_core_runtime_destroy(TDarkCoreRuntime* runtime) {
         if (!runtime) return;
 
@@ -424,6 +493,45 @@ extern "C" {
     void tdark_core_runtime_present(TDarkCoreRuntime* runtime) {
         if (!runtime || !runtime->backend) return;
         runtime->backend->Present();
+    }
+
+    int tdark_core_runtime_render_offscreen(
+        TDarkCoreRuntime* runtime,
+        int width,
+        int height,
+        unsigned char* outPixels) {
+        if (!runtime || !runtime->backend || !outPixels) return 0;
+        if (width <= 0 || height <= 0) return 0;
+
+        // Render to the default framebuffer (window) and read pixels.
+        // The backend must be OpenGL for this to work.
+        // Clear the framebuffer
+        const float color[4] = { 0.1f, 0.1f, 0.1f, 1.0f };
+        runtime->backend->Clear(color);
+
+        // Read pixels from the default framebuffer using glReadPixels.
+        // We need the GL function pointer.
+        typedef void (*glReadPixelsFunc)(int, int, int, int, unsigned int, unsigned int, void*);
+        glReadPixelsFunc glReadPixels = (glReadPixelsFunc)SDL_GL_GetProcAddress("glReadPixels");
+        if (!glReadPixels) {
+            std::cerr << "CoreApi: glReadPixels not available." << std::endl;
+            return 0;
+        }
+
+        // Read pixels (RGBA, bottom-up, so we need to flip)
+        glReadPixels(0, 0, width, height, 0x1908, 0x1401, outPixels); // GL_RGBA, GL_UNSIGNED_BYTE
+
+        // Flip vertically (OpenGL is bottom-up)
+        std::vector<unsigned char> row(width * 4);
+        for (int y = 0; y < height / 2; y++) {
+            unsigned char* top = outPixels + y * width * 4;
+            unsigned char* bottom = outPixels + (height - 1 - y) * width * 4;
+            std::memcpy(row.data(), top, width * 4);
+            std::memcpy(top, bottom, width * 4);
+            std::memcpy(bottom, row.data(), width * 4);
+        }
+
+        return 1;
     }
 
     float tdark_core_runtime_tick(TDarkCoreRuntime* runtime) {
@@ -614,5 +722,14 @@ extern "C" {
     void tdark_core_scene_render(TDarkCoreRuntime* runtime, TDarkCoreScene* scene) {
         if (!runtime || !runtime->backend || !scene) return;
         scene->scene.Render(*runtime->backend);
+    }
+
+    typedef void (*TDarkLogCallback)(int level, const char* message);
+    static TDarkLogCallback g_log_callback = nullptr;
+    void tdark_core_set_log_callback(TDarkLogCallback callback) {
+        g_log_callback = callback;
+    }
+    void tdark_core_log(int level, const char* message) {
+        if (g_log_callback && message) g_log_callback(level, message);
     }
 }

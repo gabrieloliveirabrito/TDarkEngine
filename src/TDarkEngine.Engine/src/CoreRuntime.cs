@@ -75,6 +75,27 @@ public sealed class CoreRuntime : IDisposable
         return new CoreRuntime(handle);
     }
 
+    public static CoreRuntime CreateOffscreen(
+        BackendType backend,
+        int width = 800,
+        int height = 600)
+    {
+        if (!CoreBindings.IsBackendAvailable(backend))
+        {
+            throw new InvalidOperationException(
+                $"O backend {CoreBindings.GetBackendName(backend)} não está disponível nesta plataforma.");
+        }
+
+        IntPtr handle = CoreNative.RuntimeCreateOffscreen((int)backend, width, height);
+        if (handle == IntPtr.Zero)
+        {
+            throw new InvalidOperationException(
+                $"Falha ao inicializar o Core offscreen com o backend {CoreBindings.GetBackendName(backend)}.");
+        }
+
+        return new CoreRuntime(handle);
+    }
+
     public bool PollEvents()
     {
         ThrowIfDisposed();
@@ -162,6 +183,23 @@ public sealed class CoreRuntime : IDisposable
     {
         ThrowIfDisposed();
         CoreNative.RuntimePresent(_handle);
+    }
+
+    /// <summary>
+    /// Renderiza a cena para um buffer de pixels RGBA em memória (offscreen).
+    /// Retorna um array de bytes (width * height * 4) com os pixels RGBA.
+    /// </summary>
+    public byte[] RenderOffscreen(int width, int height)
+    {
+        ThrowIfDisposed();
+        if (width <= 0 || height <= 0)
+            throw new ArgumentOutOfRangeException("width/height", "Dimensões devem ser positivas.");
+
+        byte[] pixels = new byte[width * height * 4];
+        int result = CoreNative.RuntimeRenderOffscreen(_handle, width, height, pixels);
+        if (result == 0)
+            throw new InvalidOperationException("Falha ao renderizar offscreen.");
+        return pixels;
     }
 
     internal bool DestroyTimer(ulong timerId)

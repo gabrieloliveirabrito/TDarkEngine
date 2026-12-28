@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TDarkEngine.GameEditor.MainWindow"
+        Title="TDarkEngine GameEditor"
+        Width="800" Height="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#2D2D2D">
+
+    <Grid>
+        <TextBlock Text="TDarkEngine GameEditor - Interface Gráfica"
+                   FontSize="24" FontWeight="Bold"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="#FFFFFF" />
+    </Grid>
+</Window>

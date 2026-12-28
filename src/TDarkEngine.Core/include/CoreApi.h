@@ -124,6 +124,11 @@ TDARK_CORE_API TDarkCoreRuntime* tdark_core_runtime_create(
     const char* title,
     int width,
     int height);
+
+TDARK_CORE_API TDarkCoreRuntime* tdark_core_runtime_create_offscreen(
+    int backendType,
+    int width,
+    int height);
 TDARK_CORE_API void tdark_core_runtime_destroy(TDarkCoreRuntime* runtime);
 TDARK_CORE_API int tdark_core_runtime_poll_events(TDarkCoreRuntime* runtime);
 TDARK_CORE_API void tdark_core_runtime_clear(
@@ -151,6 +156,12 @@ TDARK_CORE_API void tdark_core_runtime_draw_text(
     float g,
     float b);
 TDARK_CORE_API void tdark_core_runtime_present(TDarkCoreRuntime* runtime);
+
+TDARK_CORE_API int tdark_core_runtime_render_offscreen(
+    TDarkCoreRuntime* runtime,
+    int width,
+    int height,
+    unsigned char* outPixels);
 
 TDARK_CORE_API float tdark_core_runtime_tick(TDarkCoreRuntime* runtime);
 TDARK_CORE_API void tdark_core_runtime_set_time_scale(
