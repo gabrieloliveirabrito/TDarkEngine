@@ -1,0 +1,92 @@
+# =========================
+# Build / CMake / Make
+# =========================
+/build/
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+*.ninja
+.ninja_*
+*.o
+*.obj
+*.a
+*.lib
+*.lo
+*.la
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.log
+
+# Saídas de build do Core (Makefile/CMake)
+src/TDarkEngine.Core/examples/release/
+src/TDarkEngine.Core/external/
+
+# Shaders compilados
+*.spv
+
+# =========================
+# C# / .NET
+# =========================
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+artifacts/
+packages/
+TestResults/
+[Tt]est[Rr]esult*/
+*.csproj.user
+*.user
+*.userosscache
+*.sln.docstates
+*.suo
+*.cache
+*.mdb
+*.opendb
+*.VC.db
+*.nupkg
+*.snupkg
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+*.trx
+*.rdl.data
+*.rptproj.rsuser
+project.lock.json
+project.fragment.lock.json
+*.nuget.props
+*.nuget.targets
+
+# =========================
+# IDEs / Editores
+# =========================
+.vs/
+.idea/
+*.swp
+*.swo
+*~
+.vscode/ipch/
+
+# =========================
+# Sistema operacional
+# =========================
+.DS_Store
+Thumbs.db
+desktop.ini

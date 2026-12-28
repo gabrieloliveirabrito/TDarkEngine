@@ -1,0 +1,26 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "compaction": {
+    "auto": true,
+    "threshold_percent": 80,
+    "prune": true,
+    "tail_turns": 2,
+    "preserve_recent_tokens": 8000,
+    "reserved": 20000
+  },
+  "agent": {
+    "plan": {
+      "permission": {
+        "edit": {
+          "*": "ask",
+          "*.md": "allow"
+        },
+        "write": {
+          "*": "ask",
+          "*.md": "allow"
+        },
+        "bash": "ask"
+      }
+    }
+  }
+}
