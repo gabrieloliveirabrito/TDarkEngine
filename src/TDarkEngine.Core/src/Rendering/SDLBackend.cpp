@@ -1,6 +1,5 @@
 #include <Rendering/SDLBackend.h>
-#include <Rendering/BitmapFont.h>
-#include <Rendering/Scene.h>
+#include <Primitives/PrimitiveBuilders.h>
 #include <SDL2/SDL.h>
 #include <algorithm>
 #include <iostream>
@@ -8,8 +7,6 @@
 
 namespace TDarkEngine::Rendering {
     namespace {
-        constexpr float kTextScale = 3.0f;
-
         Uint8 ToByte(float value) {
             return static_cast<Uint8>(std::clamp(value, 0.0f, 1.0f) * 255.0f);
         }
@@ -55,6 +52,8 @@ namespace TDarkEngine::Rendering {
             SDL_DestroyRenderer(renderer);
             renderer = nullptr;
         }
+        framePrimitives.clear();
+        frameTexts.clear();
         initialized = false;
     }
 
@@ -78,65 +77,77 @@ namespace TDarkEngine::Rendering {
         (void)vertexCount;
     }
 
-    void SDLBackend::DrawCube(float angleRadians) {
-        if (!renderer || !window) return;
-
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSize(window, &width, &height);
-        if (width <= 0 || height <= 0) return;
-
-        const float aspect = static_cast<float>(width) / static_cast<float>(height);
-        const std::vector<Vertex2D> cube = BuildCube2D(angleRadians, aspect);
-
-        std::vector<SDL_Vertex> vertices;
-        vertices.reserve(cube.size());
-        for (const Vertex2D& v : cube) {
-            SDL_Vertex vertex{};
-            vertex.position.x = (v.x * 0.5f + 0.5f) * static_cast<float>(width);
-            vertex.position.y = (0.5f - v.y * 0.5f) * static_cast<float>(height);
-            vertex.color.r = ToByte(v.r);
-            vertex.color.g = ToByte(v.g);
-            vertex.color.b = ToByte(v.b);
-            vertex.color.a = 255;
-            vertex.tex_coord.x = 0.0f;
-            vertex.tex_coord.y = 0.0f;
-            vertices.push_back(vertex);
-        }
-
-        SDL_RenderGeometry(renderer, nullptr, vertices.data(),
-            static_cast<int>(vertices.size()), nullptr, 0);
+    void SDLBackend::DrawPrimitive(const Primitives::Primitive& primitive) {
+        framePrimitives.push_back(primitive);
     }
 
-    void SDLBackend::DrawText(const char* text, float x, float y) {
-        if (!renderer || !text) return;
-
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-        const float advance = (Font::kGlyphWidth + 1) * kTextScale;
-        float cursorX = x;
-        for (const char* p = text; *p; ++p) {
-            const uint8_t* glyph = Font::GetGlyph(*p);
-            if (glyph) {
-                for (int row = 0; row < Font::kGlyphHeight; ++row) {
-                    for (int col = 0; col < Font::kGlyphWidth; ++col) {
-                        if (!Font::IsPixelOn(glyph, row, col)) continue;
-                        SDL_FRect rect{
-                            cursorX + col * kTextScale,
-                            y + row * kTextScale,
-                            kTextScale,
-                            kTextScale
-                        };
-                        SDL_RenderFillRectF(renderer, &rect);
-                    }
-                }
-            }
-            cursorX += advance;
-        }
+    void SDLBackend::DrawText(const TextDraw& text) {
+        frameTexts.push_back(text);
     }
 
     void SDLBackend::Present() {
-        if (renderer) SDL_RenderPresent(renderer);
+        if (!renderer) return;
+
+        int width = 0;
+        int height = 0;
+        if (window) {
+            SDL_GetWindowSize(window, &width, &height);
+        }
+        const float aspect = (width > 0 && height > 0)
+            ? static_cast<float>(width) / static_cast<float>(height)
+            : 1.0f;
+
+        for (const Primitives::Primitive& primitive : framePrimitives) {
+            const std::vector<Primitives::Vertex2D> projected =
+                Primitives::BuildPrimitive2D(primitive, aspect);
+            if (projected.empty()) continue;
+
+            std::vector<SDL_Vertex> vertices;
+            vertices.reserve(projected.size());
+            for (const Primitives::Vertex2D& v : projected) {
+                SDL_Vertex vertex{};
+                vertex.position.x = (v.x * 0.5f + 0.5f) * static_cast<float>(width);
+                vertex.position.y = (0.5f - v.y * 0.5f) * static_cast<float>(height);
+                vertex.color.r = ToByte(v.r);
+                vertex.color.g = ToByte(v.g);
+                vertex.color.b = ToByte(v.b);
+                vertex.color.a = 255;
+                vertex.tex_coord.x = 0.0f;
+                vertex.tex_coord.y = 0.0f;
+                vertices.push_back(vertex);
+            }
+
+            SDL_RenderGeometry(renderer, nullptr, vertices.data(),
+                static_cast<int>(vertices.size()), nullptr, 0);
+        }
+
+        for (const TextDraw& text : frameTexts) {
+            const std::vector<Primitives::Vertex2D> textVertices = Primitives::BuildTextTriangles(
+                text.text, text.x, text.y, text.scale, text.r, text.g, text.b);
+            if (textVertices.empty()) continue;
+
+            std::vector<SDL_Vertex> vertices;
+            vertices.reserve(textVertices.size());
+            for (const Primitives::Vertex2D& v : textVertices) {
+                SDL_Vertex vertex{};
+                vertex.position.x = v.x;
+                vertex.position.y = v.y;
+                vertex.color.r = ToByte(v.r);
+                vertex.color.g = ToByte(v.g);
+                vertex.color.b = ToByte(v.b);
+                vertex.color.a = 255;
+                vertex.tex_coord.x = 0.0f;
+                vertex.tex_coord.y = 0.0f;
+                vertices.push_back(vertex);
+            }
+
+            SDL_RenderGeometry(renderer, nullptr, vertices.data(),
+                static_cast<int>(vertices.size()), nullptr, 0);
+        }
+
+        framePrimitives.clear();
+        frameTexts.clear();
+        SDL_RenderPresent(renderer);
     }
 
     const char* SDLBackend::GetExtensionName(size_t index) {

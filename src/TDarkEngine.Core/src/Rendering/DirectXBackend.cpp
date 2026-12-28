@@ -1,6 +1,5 @@
 #include <Rendering/DirectXBackend.h>
-#include <Rendering/BitmapFont.h>
-#include <Rendering/Scene.h>
+#include <Primitives/PrimitiveBuilders.h>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -46,7 +45,6 @@ namespace TDarkEngine::Rendering {
         };
 
         constexpr uint32_t kMaxVertices = 8192;
-        constexpr float kTextScale = 3.0f;
 
         bool CompileShader(const char* source, const char* entry, const char* target, ID3DBlob** blob) {
             ID3DBlob* errorBlob = nullptr;
@@ -245,67 +243,44 @@ namespace TDarkEngine::Rendering {
         (void)vertexCount;
     }
 
-    void DirectXBackend::DrawCube(float angleRadians) {
-        cubeAngle = angleRadians;
+    void DirectXBackend::DrawPrimitive(const Primitives::Primitive& primitive) {
+        framePrimitives.push_back(primitive);
     }
 
-    void DirectXBackend::DrawText(const char* text, float x, float y) {
-        overlayText = text ? text : "";
-        textX = x;
-        textY = y;
+    void DirectXBackend::DrawText(const TextDraw& text) {
+        frameTexts.push_back(text);
     }
 
     void DirectXBackend::Present() {
 #ifdef _WIN32
         if (!initialized || !impl) return;
 
-        const float aspect = static_cast<float>(impl->width) / static_cast<float>(impl->height);
+        const float widthF = static_cast<float>(impl->width);
+        const float heightF = static_cast<float>(impl->height);
+        const float aspect = widthF / heightF;
 
         std::vector<DxVertex> vertices;
         vertices.reserve(kMaxVertices);
 
-        const std::vector<Vertex2D> cube = BuildCube2D(cubeAngle, aspect);
-        for (const Vertex2D& v : cube) {
-            vertices.push_back(DxVertex{v.x, v.y, 0.0f, v.r, v.g, v.b});
+        for (const Primitives::Primitive& primitive : framePrimitives) {
+            const std::vector<Primitives::Vertex2D> projected =
+                Primitives::BuildPrimitive2D(primitive, aspect);
+            for (const Primitives::Vertex2D& v : projected) {
+                if (vertices.size() >= kMaxVertices) break;
+                vertices.push_back(DxVertex{v.x, v.y, 0.0f, v.r, v.g, v.b});
+            }
         }
 
-        const float widthF = static_cast<float>(impl->width);
-        const float heightF = static_cast<float>(impl->height);
-        const float advance = (Font::kGlyphWidth + 1) * kTextScale;
+        for (const TextDraw& text : frameTexts) {
+            const std::vector<Primitives::Vertex2D> textVertices = Primitives::BuildTextTriangles(
+                text.text, text.x, text.y, text.scale, text.r, text.g, text.b);
 
-        auto appendQuad = [&](float x0, float y0, float x1, float y1, float r, float g, float b) {
-            const float left = (x0 / widthF) * 2.0f - 1.0f;
-            const float right = (x1 / widthF) * 2.0f - 1.0f;
-            const float top = 1.0f - (y0 / heightF) * 2.0f;
-            const float bottom = 1.0f - (y1 / heightF) * 2.0f;
-
-            const DxVertex quad[6] = {
-                {left,  top,    0.0f, r, g, b},
-                {right, top,    0.0f, r, g, b},
-                {right, bottom, 0.0f, r, g, b},
-                {left,  top,    0.0f, r, g, b},
-                {right, bottom, 0.0f, r, g, b},
-                {left,  bottom, 0.0f, r, g, b}
-            };
-            for (const DxVertex& v : quad) {
-                if (vertices.size() < kMaxVertices) vertices.push_back(v);
+            for (const Primitives::Vertex2D& v : textVertices) {
+                if (vertices.size() >= kMaxVertices) break;
+                const float nx = (v.x / widthF) * 2.0f - 1.0f;
+                const float ny = 1.0f - (v.y / heightF) * 2.0f;
+                vertices.push_back(DxVertex{nx, ny, 0.0f, v.r, v.g, v.b});
             }
-        };
-
-        float cursorX = textX;
-        for (const char* p = overlayText.c_str(); *p; ++p) {
-            const uint8_t* glyph = Font::GetGlyph(*p);
-            if (glyph) {
-                for (int row = 0; row < Font::kGlyphHeight; ++row) {
-                    for (int col = 0; col < Font::kGlyphWidth; ++col) {
-                        if (!Font::IsPixelOn(glyph, row, col)) continue;
-                        const float x0 = cursorX + col * kTextScale;
-                        const float y0 = textY + row * kTextScale;
-                        appendQuad(x0, y0, x0 + kTextScale, y0 + kTextScale, 1.0f, 1.0f, 1.0f);
-                    }
-                }
-            }
-            cursorX += advance;
         }
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -338,6 +313,8 @@ namespace TDarkEngine::Rendering {
 
         impl->swapChain->Present(1, 0);
 #endif
+        framePrimitives.clear();
+        frameTexts.clear();
     }
 
     const char* DirectXBackend::GetExtensionName(size_t index) {
