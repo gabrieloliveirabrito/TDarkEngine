@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TDarkEngine.Engine</AssemblyName>
+    <RootNamespace>TDarkEngine.Engine</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);examples/**</DefaultItemExcludes>
+
+    <CoreProjectDir>$(MSBuildThisFileDirectory)../TDarkEngine.Core</CoreProjectDir>
+    <CoreBuildDir>$(CoreProjectDir)/examples/release/lib</CoreBuildDir>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('Windows'))">TDarkEngine.Core.dll</CoreNativeName>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('Linux'))">libTDarkEngine.Core.so</CoreNativeName>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libTDarkEngine.Core.dylib</CoreNativeName>
+    <CoreNativePath>$(CoreBuildDir)/$(CoreNativeName)</CoreNativePath>
+    <CoreMakeTool Condition="'$(CoreMakeTool)' == ''">make</CoreMakeTool>
+  </PropertyGroup>
+
+  <!-- Sempre compila o Core antes do Engine: o P/Invoke depende da biblioteca nativa. -->
+  <Target Name="BuildCore" BeforeTargets="BeforeBuild;DispatchToInnerBuilds" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="$(CoreMakeTool) -C &quot;$(CoreProjectDir)&quot;" />
+  </Target>
+
+  <!-- Inclui a biblioteca nativa do Core no output e no publish/release do Engine e do GameEditor. -->
+  <ItemGroup>
+    <None Include="$(CoreNativePath)"
+          Link="$(CoreNativeName)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

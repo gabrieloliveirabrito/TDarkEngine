@@ -5,8 +5,13 @@ This document serves as a high-level context guide for any AI assistant (includi
 
 **Related Documents:**
 - [ROADMAP](docs/ROADMAP.md) - Development progress tracking
-- [DLSS Spec](SPECS/000-DLSS.md) - Upscaling system specification
+- [DLSS Spec](SPECS/001-DLSS.md) - Upscaling system specification
+- [Math/Scene/Components Spec](SPECS/002-MATH-SCENE-COMPONENTS.md) - Native math, scene graph and cached prefab components
 **Do not create or modify roadmaps or other markdown files unless the user asks.**
+
+## 🗓️ Planning vs. Build
+- While acting as the Plan agent, requests to create or change docs, SPECs, scripts, code, or other artifacts are plans for later implementation, not permission to write them during planning.
+- Do not create or modify those files until the user switches to Build mode and asks for the plan to be implemented.
 
 ## ⚙️ Project Guidelines
 1.  **Code Location:** **All source code must be in the `src/` directory**. Never create application logic outside `src/` (except for `examples/` and `docs/`).
@@ -16,10 +21,11 @@ This document serves as a high-level context guide for any AI assistant (includi
         *   `src`: source files (`.cpp`).
         *   `external`: SDK folders for the project (not committed).
         *   `Makefile` and CMake files kept optimized for the build.
-    *   `src/TDarkEngine.Engine.csproj`: P/Invoke bindings to the C++ Core.
-    *   `src/TDarkEngine.GameEditor.csproj`: UI and design tools (C#).
-    *   `src/TDarkEngine.Utilities.csproj`: Shared utilities.
+    *   `src/TDarkEngine.Engine/`: C# P/Invoke bindings to the C++ Core; supplies the Engine layer and Core native library to GameEditor and its generated releases.
+    *   `src/TDarkEngine.GameEditor/`: UI and design tools (C#).
+    *   `src/TDarkEngine.Utilities/`: Shared utilities (C#).
 3.  **Build System:** The `Makefile` is the only authorized method to compile and link all projects. Never assume builds without the `Makefile`.
+    *   **Core build dependency:** Whenever `TDarkEngine.Engine` is built, `TDarkEngine.Core` must also be built first (through its `Makefile`) so the native library required by P/Invoke exists. Never build Engine assuming Core was already built; the Engine project must also bundle the Core native library in its output and publish/release.
 4.  **Interoperability:** The Editor must interact with the Core through explicit **Bindings**. Never assume the Editor can call native C++ functions without the correct binding.
 5.  **Game Loop:** The game must *never* be a child process (`child process`). It must run in a lifecycle managed by `GameEditor`.
 
@@ -42,13 +48,14 @@ This document serves as a high-level context guide for any AI assistant (includi
 The following roadmap milestones inform implementation priorities:
 
 ### Phase 1 - Math & GameObject Foundation
-- **Math System:** Implement `Vector3` and `Quaternion` in C#
-- **GameObject Base:** Create base `GameObject` class and `[Component]` attribute
-- **Component Registry (TOON Cache):** Implement component cache and event-based invalidation mechanism
+- **Math System:** Implement `Vector2`, `Vector3`, `Quaternion`, matrices and transforms in the C++ Core; the Engine only mirrors blittable data
+- **Native Scene:** Manage GameObjects, Transforms and renderable state in the Core with dirty world transforms and an incremental render set
+- **GameObject Base:** Create base `GameObject` class and property-level `[Component]` attribute
+- **Component Registry (TOON Cache):** Cache reflection metadata for prefabs and editor discovery, with event-based invalidation
 
 ### Phase 2 - Assets & Transform
 - **Asset Manager:** Implement SHA-256 hashing and `.hash` file validation
-- **Transform Component:** Attach standard `Transform` component (Position, Rotation, Scale)
+- **Prefabs:** Instantiate managed components through cached TOON descriptors; a prefab only renders while it has a valid integrated script
 - **Editor UX:** Add dual unit display in Editor
 
 ### Phase 3 - Rendering & Interaction

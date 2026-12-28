@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Primitives/Primitive.h>
 #include <Rendering/IRenderBackend.h>
 #include <vector>
 
@@ -21,8 +22,8 @@ namespace TDarkEngine::Rendering {
 
         void Clear(const float color[4]) override;
         void Draw(const void* vertices, size_t vertexCount) override;
-        void DrawCube(float angleRadians) override;
-        void DrawText(const char* text, float x, float y) override;
+        void DrawPrimitive(const Primitives::Primitive& primitive) override;
+        void DrawText(const TextDraw& text) override;
         void Present() override;
 
         const char* GetExtensionName(size_t index) override;
@@ -33,6 +34,8 @@ namespace TDarkEngine::Rendering {
         SDL_Renderer* renderer = nullptr;
         bool initialized = false;
         float clearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        std::vector<Primitives::Primitive> framePrimitives;
+        std::vector<TextDraw> frameTexts;
         std::vector<const char*> supportedExtensions;
     };
 }

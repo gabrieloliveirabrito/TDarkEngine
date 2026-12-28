@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Primitives/Primitive.h>
+#include <Rendering/TextDraw.h>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -20,9 +22,15 @@ namespace TDarkEngine::Rendering {
 
         virtual void Clear(const float color[4]) = 0;
         virtual void Draw(const void* vertices, size_t vertexCount) = 0;
-        virtual void DrawCube(float angleRadians) = 0;
-        virtual void DrawText(const char* text, float x, float y) = 0;
+        virtual void DrawPrimitive(const Primitives::Primitive& primitive) = 0;
+        virtual void DrawText(const TextDraw& text) = 0;
         virtual void Present() = 0;
+
+        void DrawPrimitive(
+            Primitives::PrimitiveType type,
+            const Primitives::PrimitiveParams& params = {}) {
+            DrawPrimitive(Primitives::Primitive(type, params));
+        }
 
         virtual const char* GetExtensionName(size_t index) = 0;
         virtual size_t GetExtensionCount() = 0;
