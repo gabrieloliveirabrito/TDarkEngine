@@ -2,8 +2,9 @@
 #include <Primitives/PrimitiveBuilders.h>
 #include <SDL2/SDL.h>
 #include <algorithm>
-#include <iostream>
+#include <cstdio>
 #include <vector>
+#include <CoreApi.h>
 
 namespace TDarkEngine::Rendering {
     namespace {
@@ -29,7 +30,7 @@ namespace TDarkEngine::Rendering {
         supportedExtensions = extensions;
 
         if (!window) {
-            std::cerr << "SDLBackend: janela não definida." << std::endl;
+            tdark_log(4, "SDLBackend: janela não definida.");
             return;
         }
 
@@ -39,12 +40,14 @@ namespace TDarkEngine::Rendering {
         }
 
         if (!renderer) {
-            std::cerr << "SDLBackend: falha ao criar renderer: " << SDL_GetError() << std::endl;
+            char msg[256];
+            std::snprintf(msg, sizeof(msg), "SDLBackend: falha ao criar renderer: %s", SDL_GetError());
+            tdark_log(4, msg);
             return;
         }
 
         initialized = true;
-        std::cout << "SDL Backend inicializado." << std::endl;
+        tdark_log(2, "SDL Backend inicializado.");
     }
 
     void SDLBackend::Shutdown() {
@@ -148,6 +151,57 @@ namespace TDarkEngine::Rendering {
         framePrimitives.clear();
         frameTexts.clear();
         SDL_RenderPresent(renderer);
+    }
+
+    bool SDLBackend::ReadPixels(int width, int height, unsigned char* outPixels) {
+        if (!renderer || !outPixels || width <= 0 || height <= 0) return false;
+
+        int rwidth = 0;
+        int rheight = 0;
+        SDL_GetRendererOutputSize(renderer, &rwidth, &rheight);
+
+        int readW = (width > 0 && width <= rwidth) ? width : rwidth;
+        int readH = (height > 0 && height <= rheight) ? height : rheight;
+
+        // SDL_RenderReadPixels retorna RGBA em ordem de byte da máquina (geralmente ABGR em little-endian).
+        // Usamos o formato do renderer para leitura.
+        SDL_PixelFormatEnum format = SDL_PIXELFORMAT_ARGB8888;
+        int pitch = readW * 4;
+        std::vector<unsigned char> temp(readW * readH * 4);
+
+        if (SDL_RenderReadPixels(renderer, nullptr, format, temp.data(), pitch) != 0) {
+            return false;
+        }
+
+        // Converter para RGBA padrão (a ordem de SDL depende da plataforma)
+        for (int i = 0; i < readW * readH * 4; i += 4) {
+            outPixels[i]     = temp[i + 2]; // R
+            outPixels[i + 1] = temp[i + 1]; // G
+            outPixels[i + 2] = temp[i];     // B
+            outPixels[i + 3] = temp[i + 3]; // A
+        }
+
+        // Ajusta se o tamanho pedido for diferente do tamanho do renderer
+        if (readW != width || readH != height) {
+            for (int y = 0; y < height; y++) {
+                int srcY = (y * readH) / height;
+                for (int x = 0; x < width; x++) {
+                    int srcX = (x * readW) / width;
+                    int srcIdx = (srcY * readW + srcX) * 4;
+                    int dstIdx = (y * width + x) * 4;
+                    outPixels[dstIdx]     = outPixels[srcIdx];
+                    outPixels[dstIdx + 1] = outPixels[srcIdx + 1];
+                    outPixels[dstIdx + 2] = outPixels[srcIdx + 2];
+                    outPixels[dstIdx + 3] = outPixels[srcIdx + 3];
+                }
+            }
+        }
+
+        return true;
+    }
+
+    void SDLBackend::MakeCurrent() {
+        // SDLRenderer não expõe contexto OpenGL direto; não há o que vincular.
     }
 
     const char* SDLBackend::GetExtensionName(size_t index) {

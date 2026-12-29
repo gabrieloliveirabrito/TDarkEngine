@@ -1,5 +1,5 @@
 ---
-name: Create Pull Request
+name: create-pr
 description: Cria uma branch de feature, fix ou docs com os arquivos alterados e abre um pull request detalhado com destino à branch development. Use sempre que o usuário pedir para criar ou abrir um PR/pull request.
 ---
 

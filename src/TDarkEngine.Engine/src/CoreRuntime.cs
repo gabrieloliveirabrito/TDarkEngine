@@ -27,6 +27,15 @@ public sealed class CoreRuntime : IDisposable
     public float DeltaTime { get; private set; }
     public float TotalTime => CoreNative.RuntimeGetTime(Handle);
 
+    private bool _dirty = true;
+    public bool Dirty
+    {
+        get => _dirty;
+        set => _dirty = value;
+    }
+
+    public void MarkDirty() => _dirty = true;
+
     public float TimeScale
     {
         get => _timeScale;
@@ -91,6 +100,19 @@ public sealed class CoreRuntime : IDisposable
         {
             throw new InvalidOperationException(
                 $"Falha ao inicializar o Core offscreen com o backend {CoreBindings.GetBackendName(backend)}.");
+        }
+
+        return new CoreRuntime(handle);
+    }
+
+    public static CoreRuntime? CreateOffscreenEgl(
+        int width = 800,
+        int height = 600)
+    {
+        IntPtr handle = CoreNative.RuntimeCreateOffscreenEgl(width, height);
+        if (handle == IntPtr.Zero)
+        {
+            return null;
         }
 
         return new CoreRuntime(handle);
@@ -189,14 +211,15 @@ public sealed class CoreRuntime : IDisposable
     /// Renderiza a cena para um buffer de pixels RGBA em memória (offscreen).
     /// Retorna um array de bytes (width * height * 4) com os pixels RGBA.
     /// </summary>
-    public byte[] RenderOffscreen(int width, int height)
+    public byte[] RenderOffscreen(Scene scene, int width, int height)
     {
         ThrowIfDisposed();
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException("width/height", "Dimensões devem ser positivas.");
+        ArgumentNullException.ThrowIfNull(scene);
 
         byte[] pixels = new byte[width * height * 4];
-        int result = CoreNative.RuntimeRenderOffscreen(_handle, width, height, pixels);
+        int result = CoreNative.RuntimeRenderOffscreen(_handle, scene.Handle, width, height, pixels);
         if (result == 0)
             throw new InvalidOperationException("Falha ao renderizar offscreen.");
         return pixels;

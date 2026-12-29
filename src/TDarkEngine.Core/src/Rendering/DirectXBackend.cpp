@@ -317,6 +317,28 @@ namespace TDarkEngine::Rendering {
         frameTexts.clear();
     }
 
+    bool DirectXBackend::ReadPixels(int width, int height, unsigned char* outPixels) {
+#ifdef _WIN32
+        if (!initialized || !impl || !outPixels || width <= 0 || height <= 0) return false;
+
+        // Leitura de pixels no DirectX 11 requer staging buffer + CopyResource;
+        // implementação básica retorna false por enquanto.
+        (void)width;
+        (void)height;
+        (void)outPixels;
+        return false;
+#else
+        (void)width;
+        (void)height;
+        (void)outPixels;
+        return false;
+#endif
+    }
+
+    void DirectXBackend::MakeCurrent() {
+        // DirectX 11 não usa contexto global vinculado; sem o que fazer aqui.
+    }
+
     const char* DirectXBackend::GetExtensionName(size_t index) {
         if (index >= supportedExtensions.size()) return nullptr;
         return supportedExtensions[index];

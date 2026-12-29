@@ -26,6 +26,8 @@ namespace TDarkEngine::Rendering {
         void DrawPrimitive(const Primitives::Primitive& primitive) override;
         void DrawText(const TextDraw& text) override;
         void Present() override;
+        bool ReadPixels(int width, int height, unsigned char* outPixels) override;
+        void MakeCurrent() override;
 
         const char* GetExtensionName(size_t index) override;
         size_t GetExtensionCount() override;
@@ -57,6 +59,7 @@ namespace TDarkEngine::Rendering {
         VkFormat format = VK_FORMAT_B8G8R8A8_SRGB;
         VkExtent2D extent{800, 600};
         float clearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        uint32_t currentImageIndex = 0;
         std::vector<Primitives::Primitive> framePrimitives;
         std::vector<TextDraw> frameTexts;
         bool framebufferResized = false;

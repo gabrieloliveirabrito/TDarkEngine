@@ -17,8 +17,8 @@
     <CoreMakeTool Condition="'$(CoreMakeTool)' == ''">make</CoreMakeTool>
   </PropertyGroup>
 
-  <!-- Sempre compila o Core antes do Engine: o P/Invoke depende da biblioteca nativa. -->
-  <Target Name="BuildCore" BeforeTargets="BeforeBuild;DispatchToInnerBuilds" Condition="'$(DesignTimeBuild)' != 'true'">
+  <!-- Compila o Core antes do Engine apenas se a lib nativa ainda não existir. -->
+  <Target Name="BuildCore" BeforeTargets="BeforeBuild;DispatchToInnerBuilds" Condition="'$(DesignTimeBuild)' != 'true' and !Exists('$(CoreNativePath)')">
     <Exec Command="$(CoreMakeTool) -C &quot;$(CoreProjectDir)&quot;" />
   </Target>
 

@@ -27,6 +27,8 @@ namespace TDarkEngine::Rendering {
         void DrawPrimitive(const Primitives::Primitive& primitive) override;
         void DrawText(const TextDraw& text) override;
         void Present() override;
+        bool ReadPixels(int width, int height, unsigned char* outPixels) override;
+        void MakeCurrent() override;
 
         const char* GetExtensionName(size_t index) override;
         size_t GetExtensionCount() override;

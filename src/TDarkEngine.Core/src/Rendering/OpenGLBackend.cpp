@@ -1,5 +1,6 @@
 #include <Rendering/OpenGLBackend.h>
 #include <Primitives/PrimitiveBuilders.h>
+#include <CoreApi.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -444,6 +445,70 @@ namespace TDarkEngine::Rendering {
 
         framePrimitives.clear();
         frameTexts.clear();
+    }
+
+    bool OpenGLBackend::ReadPixels(int width, int height, unsigned char* outPixels) {
+        if (!outPixels || width <= 0 || height <= 0) {
+            tdark_log(4, "OpenGLBackend::ReadPixels: parâmetros inválidos.");
+            return false;
+        }
+
+        typedef void (*glPixelStoreiFunc)(int, int);
+        glPixelStoreiFunc glPixelStorei = (glPixelStoreiFunc)SDL_GL_GetProcAddress("glPixelStorei");
+        if (glPixelStorei) {
+            glPixelStorei(0x0D05, 1); // GL_PACK_ALIGNMENT = 1
+            glPixelStorei(0x0D02, 0); // GL_PACK_ROW_LENGTH = 0
+            glPixelStorei(0x0D03, 0); // GL_PACK_SKIP_ROWS = 0
+            glPixelStorei(0x0D04, 0); // GL_PACK_SKIP_PIXELS = 0
+        }
+
+        typedef void (*glBindBufferFunc)(int, int);
+        glBindBufferFunc glBindBuffer = (glBindBufferFunc)SDL_GL_GetProcAddress("glBindBuffer");
+        if (glBindBuffer) {
+            glBindBuffer(0x88EB, 0); // GL_PIXEL_PACK_BUFFER = 0
+        }
+
+        // Garante que todo o rendering foi concluído antes de ler pixels.
+        typedef void (*glFinishFunc)(void);
+        glFinishFunc glFinish = (glFinishFunc)SDL_GL_GetProcAddress("glFinish");
+        if (glFinish) glFinish();
+
+        typedef void (*glReadPixelsFunc)(int, int, int, int, unsigned int, unsigned int, void*);
+        glReadPixelsFunc glReadPixels = (glReadPixelsFunc)SDL_GL_GetProcAddress("glReadPixels");
+        if (!glReadPixels) {
+            tdark_log(4, "OpenGLBackend::ReadPixels: glReadPixels não disponível.");
+            return false;
+        }
+
+        glReadPixels(0, 0, width, height, 0x1908, 0x1401, outPixels); // GL_RGBA, GL_UNSIGNED_BYTE
+
+        // Inverte verticalmente (OpenGL é bottom-up)
+        std::vector<unsigned char> row(width * 4);
+        for (int y = 0; y < height / 2; y++) {
+            unsigned char* top = outPixels + y * width * 4;
+            unsigned char* bottom = outPixels + (height - 1 - y) * width * 4;
+            std::memcpy(row.data(), top, width * 4);
+            std::memcpy(top, bottom, width * 4);
+            std::memcpy(bottom, row.data(), width * 4);
+        }
+
+        return true;
+    }
+
+    void OpenGLBackend::MakeCurrent() {
+        if (!initialized || !impl) return;
+
+#if defined(_WIN32)
+        if (impl->deviceContext && impl->glContext) {
+            wglMakeCurrent(impl->deviceContext, impl->glContext);
+        }
+#elif defined(__linux__)
+        if (impl->contextType == OpenGLImpl::ContextType::Glx) {
+            glXMakeCurrent(impl->xDisplay, impl->xWindow, impl->glxContext);
+        } else if (impl->contextType == OpenGLImpl::ContextType::Egl) {
+            eglMakeCurrent(impl->eglDisplay, impl->eglSurface, impl->eglSurface, impl->eglContext);
+        }
+#endif
     }
 
     const char* OpenGLBackend::GetExtensionName(size_t index) {
