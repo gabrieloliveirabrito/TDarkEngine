@@ -28,7 +28,7 @@ SHARED_LIB := $(LIB_DIR)/libTDarkEngine.Core.so
 
 .PHONY: all clean test unit-test example
 
-all: clean TDarkEngine.Core
+all: TDarkEngine.Core
 
 # Compilar biblioteca estática e compartilhada (P/Invoke)
 TDarkEngine.Core: $(STATIC_LIB) $(SHARED_LIB)

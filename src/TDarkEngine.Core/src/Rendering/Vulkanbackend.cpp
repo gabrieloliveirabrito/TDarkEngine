@@ -3,11 +3,12 @@
 #include <Primitives/PrimitiveBuilders.h>
 #include <Rendering/VulkanShaders.h>
 #include <vulkan/vulkan.h>
-#include <iostream>
 #include <cstring>
+#include <cstdio>
 #include <algorithm>
 #include <vector>
 #include <string>
+#include <CoreApi.h>
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
@@ -23,7 +24,9 @@ namespace TDarkEngine::Rendering {
 
         void CheckVk(VkResult res, const char* msg) {
             if (res != VK_SUCCESS) {
-                std::cerr << "Vulkan error (" << res << "): " << msg << std::endl;
+                char msgBuf[256];
+                std::snprintf(msgBuf, sizeof(msgBuf), "Vulkan error (%d): %s", (int)res, msg);
+                tdark_log(4, msgBuf);
             }
         }
 
@@ -99,17 +102,19 @@ namespace TDarkEngine::Rendering {
 
         // 3. Surface via SDL
         if (window) {
-            if (!SDL_Vulkan_CreateSurface(window, instance, &surface)) {
-                std::cerr << "SDL_Vulkan_CreateSurface failed: " << SDL_GetError() << std::endl;
-                return;
-            }
+        if (!SDL_Vulkan_CreateSurface(window, instance, &surface)) {
+            char msgBuf[256];
+            std::snprintf(msgBuf, sizeof(msgBuf), "SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+            tdark_log(4, msgBuf);
+            return;
+        }
         }
 
         // 4. Selecionar physical device
         uint32_t deviceCount = 0;
         vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
         if (deviceCount == 0) {
-            std::cerr << "No Vulkan physical devices found" << std::endl;
+            tdark_log(4, "No Vulkan physical devices found");
             return;
         }
         std::vector<VkPhysicalDevice> devices(deviceCount);
@@ -422,7 +427,7 @@ namespace TDarkEngine::Rendering {
         uint32_t memoryType = FindMemoryType(physicalDevice, memRequirements.memoryTypeBits,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         if (memoryType == UINT32_MAX) {
-            std::cerr << "No suitable memory type for vertex buffer" << std::endl;
+            tdark_log(4, "No suitable memory type for vertex buffer");
             return;
         }
 
@@ -438,8 +443,10 @@ namespace TDarkEngine::Rendering {
 
         initialized = true;
 
-        std::cout << "Vulkan inicializado. Extensão: " << VK_KHR_SWAPCHAIN_EXTENSION_NAME
-                  << " | Extensões: " << supportedExtensions.size() << std::endl;
+        char msgBuf[256];
+        std::snprintf(msgBuf, sizeof(msgBuf), "Vulkan inicializado. Extensão: %s | Extensões: %zu",
+                      VK_KHR_SWAPCHAIN_EXTENSION_NAME, supportedExtensions.size());
+        tdark_log(2, msgBuf);
     }
 
     void VulkanBackEnd::Shutdown() {
@@ -508,6 +515,7 @@ namespace TDarkEngine::Rendering {
         VkResult res = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
             imageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
         if (res == VK_ERROR_OUT_OF_DATE_KHR) return;
+        currentImageIndex = imageIndex;
 
         vkResetFences(device, 1, &inFlightFence);
 
@@ -605,6 +613,163 @@ namespace TDarkEngine::Rendering {
         vkQueuePresentKHR(presentQueue, &presentInfo);
         framePrimitives.clear();
         frameTexts.clear();
+    }
+
+    bool VulkanBackEnd::ReadPixels(int width, int height, unsigned char* outPixels) {
+        if (!initialized || !device || !outPixels || width <= 0 || height <= 0) {
+            tdark_log(4, "VulkanBackend::ReadPixels: parâmetros inválidos ou dispositivo não inicializado.");
+            return false;
+        }
+
+        // Criar staging buffer com memória host-visible + host-coherent.
+        VkBuffer stagingBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+
+        VkBufferCreateInfo bufferInfo{};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.size = static_cast<VkDeviceSize>(width * height * 4);
+        bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VkResult res = vkCreateBuffer(device, &bufferInfo, nullptr, &stagingBuffer);
+        if (res != VK_SUCCESS) {
+            CheckVk(res, "vkCreateBuffer (staging)");
+            return false;
+        }
+
+        VkMemoryRequirements memReqs{};
+        vkGetBufferMemoryRequirements(device, stagingBuffer, &memReqs);
+
+        VkMemoryAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocInfo.allocationSize = memReqs.size;
+        allocInfo.memoryTypeIndex = FindMemoryType(physicalDevice, memReqs.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+
+        res = vkAllocateMemory(device, &allocInfo, nullptr, &stagingMemory);
+        if (res != VK_SUCCESS) {
+            CheckVk(res, "vkAllocateMemory (staging)");
+            vkDestroyBuffer(device, stagingBuffer, nullptr);
+            return false;
+        }
+
+        vkBindBufferMemory(device, stagingBuffer, stagingMemory, 0);
+
+        // Copiar imagem do swapchain para o staging buffer.
+        VkCommandBufferAllocateInfo cmdAlloc{};
+        cmdAlloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        cmdAlloc.commandPool = commandPool;
+        cmdAlloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cmdAlloc.commandBufferCount = 1;
+
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        res = vkAllocateCommandBuffers(device, &cmdAlloc, &cmd);
+        if (res != VK_SUCCESS) {
+            CheckVk(res, "vkAllocateCommandBuffers");
+            vkFreeMemory(device, stagingMemory, nullptr);
+            vkDestroyBuffer(device, stagingBuffer, nullptr);
+            return false;
+        }
+
+        VkCommandBufferBeginInfo beginInfo{};
+        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(cmd, &beginInfo);
+
+        VkImageSubresourceRange subresourceRange{};
+        subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        subresourceRange.baseMipLevel = 0;
+        subresourceRange.levelCount = 1;
+        subresourceRange.baseArrayLayer = 0;
+        subresourceRange.layerCount = 1;
+
+        // Transição da imagem para TRANSFER_SRC_OPTIMAL.
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = images[currentImageIndex];
+        barrier.subresourceRange = subresourceRange;
+
+        vkCmdPipelineBarrier(cmd,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+        // Copiar imagem para buffer.
+        VkBufferImageCopy copyRegion{};
+        copyRegion.bufferOffset = 0;
+        copyRegion.bufferRowLength = 0;
+        copyRegion.bufferImageHeight = 0;
+        copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copyRegion.imageSubresource.mipLevel = 0;
+        copyRegion.imageSubresource.baseArrayLayer = 0;
+        copyRegion.imageSubresource.layerCount = 1;
+        copyRegion.imageOffset = {0, 0, 0};
+        copyRegion.imageExtent = {static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1};
+
+        vkCmdCopyImageToBuffer(cmd,
+            images[currentImageIndex], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            stagingBuffer, 1, &copyRegion);
+
+        // Transição de volta para PRESENT_SRC_KHR.
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        vkCmdPipelineBarrier(cmd,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+        vkEndCommandBuffer(cmd);
+
+        VkSubmitInfo submitInfo{};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submitInfo.commandBufferCount = 1;
+        submitInfo.pCommandBuffers = &cmd;
+
+        VkFence fence = VK_NULL_HANDLE;
+        VkFenceCreateInfo fenceInfo{};
+        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        vkCreateFence(device, &fenceInfo, nullptr, &fence);
+
+        vkQueueSubmit(graphicsQueue, 1, &submitInfo, fence);
+        vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+
+        // Mapear memória e copiar para outPixels.
+        // O formato do swapchain é VK_FORMAT_B8G8R8A8_SRGB (B,G,R,A);
+        // precisamos trocar R e B para obter RGBA correto.
+        void* data = nullptr;
+        res = vkMapMemory(device, stagingMemory, 0, bufferInfo.size, 0, &data);
+        if (res == VK_SUCCESS) {
+            const uint8_t* src = static_cast<const uint8_t*>(data);
+            for (size_t i = 0; i < static_cast<size_t>(width) * static_cast<size_t>(height) * 4; i += 4) {
+                outPixels[i]     = src[i + 2]; // B -> R
+                outPixels[i + 1] = src[i + 1]; // G -> G
+                outPixels[i + 2] = src[i];     // R -> B
+                outPixels[i + 3] = src[i + 3]; // A -> A
+            }
+            vkUnmapMemory(device, stagingMemory);
+        } else {
+            CheckVk(res, "vkMapMemory");
+        }
+
+        // Limpeza.
+        vkDestroyFence(device, fence, nullptr);
+        vkFreeCommandBuffers(device, commandPool, 1, &cmd);
+        vkFreeMemory(device, stagingMemory, nullptr);
+        vkDestroyBuffer(device, stagingBuffer, nullptr);
+
+        return res == VK_SUCCESS;
+    }
+
+    void VulkanBackEnd::MakeCurrent() {
+        // Vulkan não usa contexto global vinculado; sem o que fazer aqui.
     }
 
     const char* VulkanBackEnd::GetExtensionName(size_t index) {

@@ -1,0 +1,16 @@
+TOON 4.4
+scene "Scene" {
+  object id=1 name="Root" parent=0 active=1 {
+    transform position=(0,0,0) rotation=(0,0,0,1) scale=(1,1,1)
+  object id=2 name="Cube" parent=1 active=1 {
+    transform position=(0,0,-3) rotation=(0,0,0,1) scale=(1,1,1)
+    component type="PrimitiveRenderer"
+      primitive type=Cube size=1 width=1 height=1 depth=1 radius=0.5 angle=0 x=0 y=0 z=0 r=0.200000003 g=0.699999988 b=1 segments=16 rings=8 thickness=0.0500000007
+}
+  object id=3 name="Sphere" parent=1 active=1 {
+    transform position=(2,0,-3) rotation=(0,0,0,1) scale=(1,1,1)
+    component type="PrimitiveRenderer"
+      primitive type=Sphere size=0.699999988 width=1 height=1 depth=1 radius=0.5 angle=0 x=0 y=0 z=0 r=1 g=0.300000012 b=0.300000012 segments=16 rings=8 thickness=0.0500000007
+}
+}
+}

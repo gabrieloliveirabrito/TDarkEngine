@@ -26,6 +26,12 @@ namespace TDarkEngine::Rendering {
         virtual void DrawText(const TextDraw& text) = 0;
         virtual void Present() = 0;
 
+        /// <summary>Lê os pixels do framebuffer atual (RGBA, bottom-up) para outPixels (width*height*4 bytes).</summary>
+        virtual bool ReadPixels(int width, int height, unsigned char* outPixels) = 0;
+
+        /// <summary>Vincula o contexto OpenGL deste backend como contexto atual.</summary>
+        virtual void MakeCurrent() = 0;
+
         void DrawPrimitive(
             Primitives::PrimitiveType type,
             const Primitives::PrimitiveParams& params = {}) {

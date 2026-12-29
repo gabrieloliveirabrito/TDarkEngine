@@ -184,7 +184,7 @@ public sealed class Scene : IDisposable
         return Matrix4x4.FromArray(values);
     }
 
-    internal void SetTransform(ulong objectId, Vector3 position, Quaternion rotation, Vector3 scale)
+    public void SetTransform(ulong objectId, Vector3 position, Quaternion rotation, Vector3 scale)
     {
         ThrowIfDisposed();
         if (CoreNative.SceneSetTransform(

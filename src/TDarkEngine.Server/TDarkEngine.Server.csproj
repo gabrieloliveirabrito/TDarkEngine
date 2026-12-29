@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TDarkEngine.Server</AssemblyName>
+    <RootNamespace>TDarkEngine.Server</RootNamespace>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+
+    <CoreProjectDir>$(MSBuildThisFileDirectory)../TDarkEngine.Core</CoreProjectDir>
+    <CoreBuildDir>$(CoreProjectDir)/examples/release/lib</CoreBuildDir>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('Linux'))">libTDarkEngine.Core.so</CoreNativeName>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('Windows'))">TDarkEngine.Core.dll</CoreNativeName>
+    <CoreNativeName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libTDarkEngine.Core.dylib</CoreNativeName>
+    <CoreNativePath>$(CoreBuildDir)/$(CoreNativeName)</CoreNativePath>
+    <CoreMakeTool Condition="'$(CoreMakeTool)' == ''">make</CoreMakeTool>
+  </PropertyGroup>
+
+  <!-- Compila o Core antes do Server apenas se a lib nativa ainda não existir. -->
+  <Target Name="BuildCore" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true' and !Exists('$(CoreNativePath)')">
+    <Exec Command="$(CoreMakeTool) -C &quot;$(CoreProjectDir)&quot;" />
+  </Target>
+
+  <!-- Inclui a biblioteca nativa do Core no output e publish do Server. -->
+  <ItemGroup>
+    <None Include="$(CoreNativePath)"
+          Link="$(CoreNativeName)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TDarkEngine.Engine/TDarkEngine.Engine.csproj" />
+  </ItemGroup>
+
+</Project>
