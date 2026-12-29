@@ -1,7 +1,6 @@
 #include <Rendering/IRenderBackend.h>
 #include <Rendering/VulkanBackend.h>
-#include <Rendering/BitmapFont.h>
-#include <Rendering/Scene.h>
+#include <Primitives/PrimitiveBuilders.h>
 #include <Rendering/VulkanShaders.h>
 #include <vulkan/vulkan.h>
 #include <iostream>
@@ -21,7 +20,6 @@ namespace TDarkEngine::Rendering {
         };
 
         constexpr uint32_t kMaxVertices = 8192;
-        constexpr float kTextScale = 3.0f;
 
         void CheckVk(VkResult res, const char* msg) {
             if (res != VK_SUCCESS) {
@@ -493,14 +491,12 @@ namespace TDarkEngine::Rendering {
         (void)vertexCount;
     }
 
-    void VulkanBackEnd::DrawCube(float angleRadians) {
-        cubeAngle = angleRadians;
+    void VulkanBackEnd::DrawPrimitive(const Primitives::Primitive& primitive) {
+        framePrimitives.push_back(primitive);
     }
 
-    void VulkanBackEnd::DrawText(const char* text, float x, float y) {
-        overlayText = text ? text : "";
-        textX = x;
-        textY = y;
+    void VulkanBackEnd::DrawText(const TextDraw& text) {
+        frameTexts.push_back(text);
     }
 
     void VulkanBackEnd::Present() {
@@ -515,54 +511,33 @@ namespace TDarkEngine::Rendering {
 
         vkResetFences(device, 1, &inFlightFence);
 
-        // Monta vértices: cubo + texto de overlay
+        // Monta vértices: primitivos 3D + texto de overlay
         std::vector<Vertex> vertices;
         vertices.reserve(kMaxVertices);
 
         const float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
-        const std::vector<Vertex2D> cube = BuildCube2D(cubeAngle, aspect);
-        for (const Vertex2D& v : cube) {
-            // Em Vulkan o eixo Y do NDC aponta para baixo; inverte para manter a orientação.
-            vertices.push_back(Vertex{v.x, -v.y, 0.0f, v.r, v.g, v.b});
+        for (const Primitives::Primitive& primitive : framePrimitives) {
+            const std::vector<Primitives::Vertex2D> projected =
+                Primitives::BuildPrimitive2D(primitive, aspect);
+            for (const Primitives::Vertex2D& v : projected) {
+                if (vertices.size() >= kMaxVertices) break;
+                // Em Vulkan o eixo Y do NDC aponta para baixo; inverte para manter a orientação.
+                vertices.push_back(Vertex{v.x, -v.y, 0.0f, v.r, v.g, v.b});
+            }
         }
 
         const float widthF = static_cast<float>(extent.width);
         const float heightF = static_cast<float>(extent.height);
-        const float advance = (Font::kGlyphWidth + 1) * kTextScale;
+        for (const TextDraw& text : frameTexts) {
+            const std::vector<Primitives::Vertex2D> textVertices = Primitives::BuildTextTriangles(
+                text.text, text.x, text.y, text.scale, text.r, text.g, text.b);
 
-        auto appendQuad = [&](float x0, float y0, float x1, float y1, float r, float g, float b) {
-            const float left = (x0 / widthF) * 2.0f - 1.0f;
-            const float right = (x1 / widthF) * 2.0f - 1.0f;
-            const float top = (y0 / heightF) * 2.0f - 1.0f;
-            const float bottom = (y1 / heightF) * 2.0f - 1.0f;
-
-            const Vertex quad[6] = {
-                {left,  top,    0.0f, r, g, b},
-                {right, top,    0.0f, r, g, b},
-                {right, bottom, 0.0f, r, g, b},
-                {left,  top,    0.0f, r, g, b},
-                {right, bottom, 0.0f, r, g, b},
-                {left,  bottom, 0.0f, r, g, b}
-            };
-            for (const Vertex& v : quad) {
-                if (vertices.size() < kMaxVertices) vertices.push_back(v);
+            for (const Primitives::Vertex2D& v : textVertices) {
+                if (vertices.size() >= kMaxVertices) break;
+                const float nx = (v.x / widthF) * 2.0f - 1.0f;
+                const float ny = (v.y / heightF) * 2.0f - 1.0f;
+                vertices.push_back(Vertex{nx, ny, 0.0f, v.r, v.g, v.b});
             }
-        };
-
-        float cursorX = textX;
-        for (const char* p = overlayText.c_str(); *p; ++p) {
-            const uint8_t* glyph = Font::GetGlyph(*p);
-            if (glyph) {
-                for (int row = 0; row < Font::kGlyphHeight; ++row) {
-                    for (int col = 0; col < Font::kGlyphWidth; ++col) {
-                        if (!Font::IsPixelOn(glyph, row, col)) continue;
-                        const float x0 = cursorX + col * kTextScale;
-                        const float y0 = textY + row * kTextScale;
-                        appendQuad(x0, y0, x0 + kTextScale, y0 + kTextScale, 1.0f, 1.0f, 1.0f);
-                    }
-                }
-            }
-            cursorX += advance;
         }
 
         if (!vertices.empty()) {
@@ -628,6 +603,8 @@ namespace TDarkEngine::Rendering {
         presentInfo.pImageIndices = &imageIndex;
 
         vkQueuePresentKHR(presentQueue, &presentInfo);
+        framePrimitives.clear();
+        frameTexts.clear();
     }
 
     const char* VulkanBackEnd::GetExtensionName(size_t index) {

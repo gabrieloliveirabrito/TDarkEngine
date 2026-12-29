@@ -35,9 +35,10 @@ include_directories(${SDL2_INCLUDE_DIRS})
 # Saída dos binários
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${BUILD_DIR})
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${BUILD_DIR}/lib)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${BUILD_DIR}/lib)
 
-# Criar biblioteca
-add_library(TDarkEngine.Core STATIC ${SOURCES} ${HEADERS})
+# Criar biblioteca compartilhada (P/Invoke)
+add_library(TDarkEngine.Core SHARED ${SOURCES} ${HEADERS})
 
 target_link_libraries(TDarkEngine.Core PUBLIC
     Vulkan::Vulkan
@@ -46,7 +47,19 @@ target_link_libraries(TDarkEngine.Core PUBLIC
 )
 
 if(WIN32)
-    target_link_libraries(TDarkEngine.Core PUBLIC d3d11 dxgi d3dcompiler)
+    target_link_libraries(TDarkEngine.Core PUBLIC d3d11 dxgi d3dcompiler opengl32)
+endif()
+
+if(UNIX AND NOT APPLE)
+    find_package(X11 REQUIRED)
+    find_library(WAYLAND_EGL_LIBRARY wayland-egl REQUIRED)
+    find_library(WAYLAND_CLIENT_LIBRARY wayland-client REQUIRED)
+    target_link_libraries(TDarkEngine.Core PUBLIC
+        OpenGL::EGL
+        X11::X11
+        ${WAYLAND_EGL_LIBRARY}
+        ${WAYLAND_CLIENT_LIBRARY}
+    )
 endif()
 
 # Compilação PInvoke

@@ -23,6 +23,8 @@ namespace TDarkEngine::Rendering {
     BackendType BackendFactory::GetDefaultType() {
         if (IsAvailable(BackendType::Vulkan)) return BackendType::Vulkan;
         if (IsAvailable(BackendType::SDL)) return BackendType::SDL;
+        if (IsAvailable(BackendType::OpenGL)) return BackendType::OpenGL;
+        if (IsAvailable(BackendType::DirectX)) return BackendType::DirectX;
         return BackendType::Vulkan;
     }
 

@@ -1,12 +1,15 @@
 #pragma once
 
+#include <Primitives/Primitive.h>
 #include <Rendering/IRenderBackend.h>
-#include <string>
+#include <memory>
 #include <vector>
 
 struct SDL_Window;
 
 namespace TDarkEngine::Rendering {
+    struct OpenGLImpl;
+
     class OpenGLBackend : public IRenderBackend {
     public:
         OpenGLBackend();
@@ -21,8 +24,8 @@ namespace TDarkEngine::Rendering {
 
         void Clear(const float color[4]) override;
         void Draw(const void* vertices, size_t vertexCount) override;
-        void DrawCube(float angleRadians) override;
-        void DrawText(const char* text, float x, float y) override;
+        void DrawPrimitive(const Primitives::Primitive& primitive) override;
+        void DrawText(const TextDraw& text) override;
         void Present() override;
 
         const char* GetExtensionName(size_t index) override;
@@ -30,13 +33,11 @@ namespace TDarkEngine::Rendering {
 
     private:
         SDL_Window* window = nullptr;
-        void* glContext = nullptr;
+        std::unique_ptr<OpenGLImpl> impl;
         bool initialized = false;
         float clearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        float cubeAngle = 0.0f;
-        std::string overlayText;
-        float textX = 12.0f;
-        float textY = 12.0f;
+        std::vector<Primitives::Primitive> framePrimitives;
+        std::vector<TextDraw> frameTexts;
         std::vector<const char*> supportedExtensions;
     };
 }

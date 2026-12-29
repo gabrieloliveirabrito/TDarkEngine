@@ -1,3 +1,4 @@
+#include <Primitives/Primitive.h>
 #include <Rendering/BackendFactory.h>
 #include <Rendering/BackendType.h>
 #include <Rendering/IRenderBackend.h>
@@ -9,6 +10,9 @@
 #include <string>
 #include <vector>
 
+using TDarkEngine::Primitives::Primitive;
+using TDarkEngine::Primitives::PrimitiveParams;
+using TDarkEngine::Primitives::PrimitiveType;
 using TDarkEngine::Rendering::BackendFactory;
 using TDarkEngine::Rendering::BackendType;
 using TDarkEngine::Rendering::IRenderBackend;
@@ -169,8 +173,17 @@ int main(int argc, char** argv) {
         std::snprintf(text, sizeof(text), "FPS: %d", fps);
 
         backend->Clear(clearColor);
-        backend->DrawCube(angle);
-        backend->DrawText(text, 12.0f, 12.0f);
+
+        PrimitiveParams cubeParams{};
+        cubeParams.angleRadians = angle;
+        backend->DrawPrimitive(Primitive(PrimitiveType::Cube, cubeParams));
+
+        TDarkEngine::Rendering::TextDraw textDraw;
+        textDraw.text = text;
+        textDraw.x = 12.0f;
+        textDraw.y = 12.0f;
+        backend->DrawText(textDraw);
+
         backend->Present();
 
         SDL_Delay(1);

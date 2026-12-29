@@ -1,16 +1,60 @@
 #include <Rendering/OpenGLBackend.h>
-#include <Rendering/BitmapFont.h>
-#include <Rendering/Scene.h>
+#include <Primitives/PrimitiveBuilders.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#endif
+
 #include <SDL2/SDL.h>
-#include <SDL2/SDL_opengl.h>
+#include <SDL2/SDL_syswm.h>
 #include <cmath>
 #include <iostream>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <GL/gl.h>
+#elif defined(__linux__)
+#include <GL/gl.h>
+#include <GL/glx.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <wayland-egl.h>
+#endif
 
 namespace TDarkEngine::Rendering {
     namespace {
         constexpr float kPi = 3.1415926535f;
-        constexpr float kTextScale = 3.0f;
     }
+
+    struct OpenGLImpl {
+#if defined(_WIN32)
+        HWND hwnd = nullptr;
+        HDC deviceContext = nullptr;
+        HGLRC glContext = nullptr;
+#elif defined(__linux__)
+        enum class ContextType {
+            Uninitialized,
+            Glx,
+            Egl
+        };
+
+        ContextType contextType = ContextType::Uninitialized;
+        Display* xDisplay = nullptr;
+        Window xWindow = 0;
+        GLXContext glxContext = nullptr;
+        EGLDisplay eglDisplay = EGL_NO_DISPLAY;
+        EGLSurface eglSurface = EGL_NO_SURFACE;
+        EGLContext eglContext = EGL_NO_CONTEXT;
+        wl_egl_window* eglWindow = nullptr;
+        int width = 0;
+        int height = 0;
+#endif
+    };
 
     OpenGLBackend::OpenGLBackend() {
     }
@@ -33,14 +77,233 @@ namespace TDarkEngine::Rendering {
             return;
         }
 
-        glContext = SDL_GL_CreateContext(window);
-        if (!glContext) {
-            std::cerr << "OpenGLBackend: falha ao criar contexto: " << SDL_GetError() << std::endl;
+        SDL_SysWMinfo wmInfo;
+        SDL_VERSION(&wmInfo.version);
+        if (!SDL_GetWindowWMInfo(window, &wmInfo)) {
+            std::cerr << "OpenGLBackend: falha ao obter informações nativas da janela: "
+                      << SDL_GetError() << std::endl;
             return;
         }
 
-        SDL_GL_MakeCurrent(window, glContext);
-        SDL_GL_SetSwapInterval(1);
+        impl = std::make_unique<OpenGLImpl>();
+
+#if defined(_WIN32)
+        if (wmInfo.subsystem != SDL_SYSWM_WINDOWS) {
+            std::cerr << "OpenGLBackend: subsistema de janela não suportado no Windows." << std::endl;
+            impl.reset();
+            return;
+        }
+
+        impl->hwnd = wmInfo.info.win.window;
+        impl->deviceContext = GetDC(impl->hwnd);
+        if (!impl->deviceContext) {
+            std::cerr << "OpenGLBackend: falha ao obter device context (WGL)." << std::endl;
+            impl.reset();
+            return;
+        }
+
+        PIXELFORMATDESCRIPTOR pfd{};
+        pfd.nSize = sizeof(pfd);
+        pfd.nVersion = 1;
+        pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+        pfd.iPixelType = PFD_TYPE_RGBA;
+        pfd.cColorBits = 32;
+        pfd.cDepthBits = 24;
+        pfd.iLayerType = PFD_MAIN_PLANE;
+
+        const int pixelFormat = ChoosePixelFormat(impl->deviceContext, &pfd);
+        if (pixelFormat == 0 || !SetPixelFormat(impl->deviceContext, pixelFormat, &pfd)) {
+            std::cerr << "OpenGLBackend: falha ao configurar pixel format (WGL)." << std::endl;
+            ReleaseDC(impl->hwnd, impl->deviceContext);
+            impl.reset();
+            return;
+        }
+
+        impl->glContext = wglCreateContext(impl->deviceContext);
+        if (!impl->glContext || !wglMakeCurrent(impl->deviceContext, impl->glContext)) {
+            std::cerr << "OpenGLBackend: falha ao criar/ativar contexto OpenGL (WGL)." << std::endl;
+            if (impl->glContext) wglDeleteContext(impl->glContext);
+            ReleaseDC(impl->hwnd, impl->deviceContext);
+            impl.reset();
+            return;
+        }
+
+        using SwapIntervalProc = BOOL (WINAPI*)(int);
+        auto swapInterval = reinterpret_cast<SwapIntervalProc>(wglGetProcAddress("wglSwapIntervalEXT"));
+        if (swapInterval) swapInterval(1);
+
+#elif defined(__linux__)
+        if (wmInfo.subsystem == SDL_SYSWM_X11) {
+            impl->xDisplay = wmInfo.info.x11.display;
+            impl->xWindow = wmInfo.info.x11.window;
+
+            XWindowAttributes attributes{};
+            if (!XGetWindowAttributes(impl->xDisplay, impl->xWindow, &attributes)) {
+                std::cerr << "OpenGLBackend: falha ao obter atributos da janela X11." << std::endl;
+                impl.reset();
+                return;
+            }
+
+            XVisualInfo visualTemplate{};
+            visualTemplate.visualid = XVisualIDFromVisual(attributes.visual);
+            int visualCount = 0;
+            XVisualInfo* visualInfo = XGetVisualInfo(impl->xDisplay, VisualIDMask, &visualTemplate, &visualCount);
+            if (!visualInfo || visualCount == 0) {
+                if (visualInfo) XFree(visualInfo);
+                std::cerr << "OpenGLBackend: falha ao obter visual X11 para o contexto GLX." << std::endl;
+                impl.reset();
+                return;
+            }
+
+            impl->glxContext = glXCreateContext(impl->xDisplay, visualInfo, nullptr, True);
+            XFree(visualInfo);
+            if (!impl->glxContext || !glXMakeCurrent(impl->xDisplay, impl->xWindow, impl->glxContext)) {
+                std::cerr << "OpenGLBackend: falha ao criar/ativar contexto GLX." << std::endl;
+                if (impl->glxContext) glXDestroyContext(impl->xDisplay, impl->glxContext);
+                impl.reset();
+                return;
+            }
+
+            impl->contextType = OpenGLImpl::ContextType::Glx;
+
+            using SwapIntervalExtProc = void (*)(Display*, GLXDrawable, int);
+            auto swapIntervalExt = reinterpret_cast<SwapIntervalExtProc>(
+                glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalEXT")));
+            if (swapIntervalExt) {
+                swapIntervalExt(impl->xDisplay, impl->xWindow, 1);
+            } else {
+                using SwapIntervalMesaProc = int (*)(unsigned int);
+                auto swapIntervalMesa = reinterpret_cast<SwapIntervalMesaProc>(
+                    glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalMESA")));
+                if (swapIntervalMesa) {
+                    swapIntervalMesa(1);
+                } else {
+                    using SwapIntervalSgiProc = int (*)(int);
+                    auto swapIntervalSgi = reinterpret_cast<SwapIntervalSgiProc>(
+                        glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalSGI")));
+                    if (swapIntervalSgi) swapIntervalSgi(1);
+                }
+            }
+        } else if (wmInfo.subsystem == SDL_SYSWM_WAYLAND) {
+            using GetPlatformDisplayProc = PFNEGLGETPLATFORMDISPLAYEXTPROC;
+            auto getPlatformDisplay = reinterpret_cast<GetPlatformDisplayProc>(
+                eglGetProcAddress("eglGetPlatformDisplayEXT"));
+
+            if (getPlatformDisplay) {
+                impl->eglDisplay = getPlatformDisplay(
+                    EGL_PLATFORM_WAYLAND_KHR,
+                    wmInfo.info.wl.display,
+                    nullptr);
+            } else {
+                impl->eglDisplay = eglGetDisplay(
+                    reinterpret_cast<EGLNativeDisplayType>(wmInfo.info.wl.display));
+            }
+
+            if (impl->eglDisplay == EGL_NO_DISPLAY) {
+                std::cerr << "OpenGLBackend: falha ao obter display EGL para Wayland." << std::endl;
+                impl.reset();
+                return;
+            }
+
+            EGLint major = 0;
+            EGLint minor = 0;
+            if (!eglInitialize(impl->eglDisplay, &major, &minor)) {
+                std::cerr << "OpenGLBackend: falha ao inicializar EGL." << std::endl;
+                impl.reset();
+                return;
+            }
+
+            if (!eglBindAPI(EGL_OPENGL_API)) {
+                std::cerr << "OpenGLBackend: EGL não suporta OpenGL." << std::endl;
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            const EGLint configAttributes[] = {
+                EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+                EGL_RED_SIZE, 8,
+                EGL_GREEN_SIZE, 8,
+                EGL_BLUE_SIZE, 8,
+                EGL_DEPTH_SIZE, 24,
+                EGL_NONE
+            };
+
+            EGLConfig config = nullptr;
+            EGLint configCount = 0;
+            if (!eglChooseConfig(impl->eglDisplay, configAttributes, &config, 1, &configCount) ||
+                configCount == 0) {
+                std::cerr << "OpenGLBackend: nenhuma configuração EGL compatível encontrada." << std::endl;
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            if (!wmInfo.info.wl.surface) {
+                std::cerr << "OpenGLBackend: janela Wayland sem wl_surface." << std::endl;
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            SDL_GetWindowSize(window, &impl->width, &impl->height);
+            impl->eglWindow = wl_egl_window_create(
+                wmInfo.info.wl.surface,
+                impl->width,
+                impl->height);
+            if (!impl->eglWindow) {
+                std::cerr << "OpenGLBackend: falha ao criar wl_egl_window." << std::endl;
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            impl->eglSurface = eglCreateWindowSurface(
+                impl->eglDisplay,
+                config,
+                reinterpret_cast<EGLNativeWindowType>(impl->eglWindow),
+                nullptr);
+            if (impl->eglSurface == EGL_NO_SURFACE) {
+                std::cerr << "OpenGLBackend: falha ao criar surface EGL." << std::endl;
+                wl_egl_window_destroy(impl->eglWindow);
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            const EGLint contextAttributes[] = {
+                EGL_CONTEXT_CLIENT_VERSION, 2,
+                EGL_NONE
+            };
+            impl->eglContext = eglCreateContext(
+                impl->eglDisplay,
+                config,
+                EGL_NO_CONTEXT,
+                contextAttributes);
+            if (impl->eglContext == EGL_NO_CONTEXT ||
+                !eglMakeCurrent(impl->eglDisplay, impl->eglSurface, impl->eglSurface, impl->eglContext)) {
+                std::cerr << "OpenGLBackend: falha ao criar/ativar contexto EGL." << std::endl;
+                if (impl->eglContext != EGL_NO_CONTEXT) eglDestroyContext(impl->eglDisplay, impl->eglContext);
+                if (impl->eglSurface != EGL_NO_SURFACE) eglDestroySurface(impl->eglDisplay, impl->eglSurface);
+                if (impl->eglWindow) wl_egl_window_destroy(impl->eglWindow);
+                eglTerminate(impl->eglDisplay);
+                impl.reset();
+                return;
+            }
+
+            eglSwapInterval(impl->eglDisplay, 1);
+            impl->contextType = OpenGLImpl::ContextType::Egl;
+        } else {
+            std::cerr << "OpenGLBackend: subsistema de janela não suportado no Linux." << std::endl;
+            impl.reset();
+            return;
+        }
+#else
+        std::cerr << "OpenGLBackend: plataforma não suportada." << std::endl;
+        impl.reset();
+        return;
+#endif
 
         const GLubyte* version = glGetString(GL_VERSION);
         std::cout << "OpenGL Backend inicializado"
@@ -51,9 +314,28 @@ namespace TDarkEngine::Rendering {
     }
 
     void OpenGLBackend::Shutdown() {
-        if (glContext) {
-            SDL_GL_DeleteContext(glContext);
-            glContext = nullptr;
+        if (impl) {
+#if defined(_WIN32)
+            if (impl->deviceContext && impl->glContext) {
+                wglMakeCurrent(nullptr, nullptr);
+                wglDeleteContext(impl->glContext);
+            }
+            if (impl->hwnd && impl->deviceContext) {
+                ReleaseDC(impl->hwnd, impl->deviceContext);
+            }
+#elif defined(__linux__)
+            if (impl->contextType == OpenGLImpl::ContextType::Glx) {
+                glXMakeCurrent(impl->xDisplay, None, nullptr);
+                if (impl->glxContext) glXDestroyContext(impl->xDisplay, impl->glxContext);
+            } else if (impl->contextType == OpenGLImpl::ContextType::Egl) {
+                eglMakeCurrent(impl->eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                if (impl->eglContext != EGL_NO_CONTEXT) eglDestroyContext(impl->eglDisplay, impl->eglContext);
+                if (impl->eglSurface != EGL_NO_SURFACE) eglDestroySurface(impl->eglDisplay, impl->eglSurface);
+                if (impl->eglDisplay != EGL_NO_DISPLAY) eglTerminate(impl->eglDisplay);
+                if (impl->eglWindow) wl_egl_window_destroy(impl->eglWindow);
+            }
+#endif
+            impl.reset();
         }
         initialized = false;
     }
@@ -69,18 +351,16 @@ namespace TDarkEngine::Rendering {
         (void)vertexCount;
     }
 
-    void OpenGLBackend::DrawCube(float angleRadians) {
-        cubeAngle = angleRadians;
+    void OpenGLBackend::DrawPrimitive(const Primitives::Primitive& primitive) {
+        framePrimitives.push_back(primitive);
     }
 
-    void OpenGLBackend::DrawText(const char* text, float x, float y) {
-        overlayText = text ? text : "";
-        textX = x;
-        textY = y;
+    void OpenGLBackend::DrawText(const TextDraw& text) {
+        frameTexts.push_back(text);
     }
 
     void OpenGLBackend::Present() {
-        if (!initialized || !window) return;
+        if (!initialized || !window || !impl) return;
 
         int width = 0;
         int height = 0;
@@ -88,6 +368,15 @@ namespace TDarkEngine::Rendering {
         if (width <= 0 || height <= 0) return;
 
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
+
+#if defined(__linux__)
+        if (impl->contextType == OpenGLImpl::ContextType::Egl && impl->eglWindow &&
+            (width != impl->width || height != impl->height)) {
+            wl_egl_window_resize(impl->eglWindow, width, height, 0, 0);
+            impl->width = width;
+            impl->height = height;
+        }
+#endif
 
         glViewport(0, 0, width, height);
         glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
@@ -108,20 +397,20 @@ namespace TDarkEngine::Rendering {
         glLoadIdentity();
         glFrustum(-right, right, -top, top, nearPlane, farPlane);
 
-        const float angleDegrees = cubeAngle * 180.0f / kPi;
         glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-        glTranslatef(0.0f, 0.0f, -3.5f);
-        glRotatef(angleDegrees, 0.0f, 1.0f, 0.0f);
-        glRotatef(angleDegrees * 0.5f, 1.0f, 0.0f, 0.0f);
+        for (const Primitives::Primitive& primitive : framePrimitives) {
+            glLoadIdentity();
+            glTranslatef(0.0f, 0.0f, -3.5f);
 
-        const std::array<Vertex3D, 36> cube = CreateCubeVertices();
-        glBegin(GL_TRIANGLES);
-        for (const Vertex3D& v : cube) {
-            glColor3f(v.r, v.g, v.b);
-            glVertex3f(v.x, v.y, v.z);
+            const std::vector<Primitives::Vertex3D> vertices =
+                Primitives::BuildPrimitiveVertices(primitive);
+            glBegin(GL_TRIANGLES);
+            for (const Primitives::Vertex3D& v : vertices) {
+                glColor3f(v.r, v.g, v.b);
+                glVertex3f(v.x, v.y, v.z);
+            }
+            glEnd();
         }
-        glEnd();
 
         // Texto de overlay em coordenadas de pixel
         glDisable(GL_DEPTH_TEST);
@@ -131,33 +420,30 @@ namespace TDarkEngine::Rendering {
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
 
-        glColor3f(1.0f, 1.0f, 1.0f);
-        glBegin(GL_QUADS);
+        for (const TextDraw& text : frameTexts) {
+            const std::vector<Primitives::Vertex2D> textVertices = Primitives::BuildTextTriangles(
+                text.text, text.x, text.y, text.scale, text.r, text.g, text.b);
 
-        const float advance = (Font::kGlyphWidth + 1) * kTextScale;
-        float cursorX = textX;
-        for (const char* p = overlayText.c_str(); *p; ++p) {
-            const uint8_t* glyph = Font::GetGlyph(*p);
-            if (glyph) {
-                for (int row = 0; row < Font::kGlyphHeight; ++row) {
-                    for (int col = 0; col < Font::kGlyphWidth; ++col) {
-                        if (!Font::IsPixelOn(glyph, row, col)) continue;
-                        const float x0 = cursorX + col * kTextScale;
-                        const float y0 = textY + row * kTextScale;
-                        const float x1 = x0 + kTextScale;
-                        const float y1 = y0 + kTextScale;
-                        glVertex2f(x0, y0);
-                        glVertex2f(x1, y0);
-                        glVertex2f(x1, y1);
-                        glVertex2f(x0, y1);
-                    }
-                }
+            glBegin(GL_TRIANGLES);
+            for (const Primitives::Vertex2D& v : textVertices) {
+                glColor3f(v.r, v.g, v.b);
+                glVertex2f(v.x, v.y);
             }
-            cursorX += advance;
+            glEnd();
         }
-        glEnd();
 
-        SDL_GL_SwapWindow(window);
+#if defined(_WIN32)
+        SwapBuffers(impl->deviceContext);
+#elif defined(__linux__)
+        if (impl->contextType == OpenGLImpl::ContextType::Glx) {
+            glXSwapBuffers(impl->xDisplay, impl->xWindow);
+        } else if (impl->contextType == OpenGLImpl::ContextType::Egl) {
+            eglSwapBuffers(impl->eglDisplay, impl->eglSurface);
+        }
+#endif
+
+        framePrimitives.clear();
+        frameTexts.clear();
     }
 
     const char* OpenGLBackend::GetExtensionName(size_t index) {
